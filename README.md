@@ -1,5 +1,7 @@
 # @exponentialcms/qwik
 
+[![CI](https://github.com/se7enxweb/exponentialcms-qwik/actions/workflows/ci.yml/badge.svg)](https://github.com/se7enxweb/exponentialcms-qwik/actions/workflows/ci.yml) [![Live integration](https://github.com/se7enxweb/exponentialcms-qwik/actions/workflows/live.yml/badge.svg)](https://github.com/se7enxweb/exponentialcms-qwik/actions/workflows/live.yml)
+
 [Exponential CMS](https://github.com/se7enxweb/exponential) integration for **Qwik City**: queries in `routeLoader$`
 that tag the page for the CDN and keep drafts private, the webhook end point as `onPost`, and the draft preview
 routes as `onGet`. TypeScript, ESM and CommonJS, no runtime dependencies (`@exponentialcms/client` is a peer). The
