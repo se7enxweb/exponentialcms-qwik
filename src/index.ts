@@ -26,7 +26,24 @@ import {
   type WebhookReceiverOptions,
 } from '@exponentialcms/client';
 
-/** What the helpers read of Qwik City's RequestEvent (and RequestEventLoader). */
+/**
+ * What `exponentialQuery()` reads of Qwik City's `RequestEvent` (and `RequestEventLoader`): the request, the
+ * response headers, the cookie store and the route parameters. The type is structural, so Qwik is not a dependency:
+ * the event a `routeLoader$`, `onGet` or `onRequest` receives fits as it is.
+ *
+ * @example
+ * ```ts
+ * import type { RequestEventLike } from '@exponentialcms/qwik';
+ *
+ * // a stand-in for tests: what Qwik City passes to a loader
+ * const ev: RequestEventLike = {
+ *   request: new Request('https://www.example.com/news'),
+ *   headers: new Headers({ 'Cache-Control': 'public, s-maxage=3600' }),
+ *   cookie: { get: () => null },
+ *   params: { path: 'news' },
+ * };
+ * ```
+ */
 export interface RequestEventLike {
   request: Request;
   /** The response headers. */
@@ -36,14 +53,57 @@ export interface RequestEventLike {
   params?: Record<string, string>;
 }
 
-/** What the route handlers call: Qwik's send(Response). */
+/**
+ * What the route handlers (`onPostWebhook`, `onGetPreview`, `onGetPreviewExit`) use of Qwik City's
+ * `RequestEvent`: the request, and `send(Response)`, which ends the request with that response.
+ *
+ * @example
+ * ```ts
+ * import type { RequestEventSendLike } from '@exponentialcms/qwik';
+ *
+ * const sent: Response[] = [];
+ * const ev: RequestEventSendLike = {
+ *   request: new Request('https://www.example.com/api/preview/exit'),
+ *   send: (response) => void sent.push(response),
+ * };
+ * ```
+ */
 export interface RequestEventSendLike {
   request: Request;
   send(response: Response): void;
 }
 
+/**
+ * A route handler as Qwik City calls it: `onGet`, `onPost` and the others take the request event and return a
+ * promise. Every handler of this package has this type.
+ *
+ * @example
+ * ```ts
+ * import { onGetPreviewExit, type RequestHandlerLike } from '@exponentialcms/qwik';
+ *
+ * // src/routes/api/preview/exit/index.ts
+ * export const onGet: RequestHandlerLike = onGetPreviewExit();
+ * ```
+ */
 export type RequestHandlerLike = (ev: RequestEventSendLike) => Promise<void>;
 
+/**
+ * The options of `exponentialQuery()`: which CDN tag header to write, a tag prefix, the preview cookie and
+ * document, and what to do when the tags do not fit into one header.
+ *
+ * @example
+ * ```ts
+ * import type { QwikQueryOptions } from '@exponentialcms/qwik';
+ *
+ * const options: QwikQueryOptions = {
+ *   cdn: 'cloudflare',
+ *   prefix: 'shop-',
+ *   previewCookie: 'exp_preview',
+ *   previewDocument: 'query ($alias: String!, $token: String!) { node: preview(token: $token) { name } }',
+ *   overflowCacheControl: 'public, max-age=60',
+ * };
+ * ```
+ */
 export interface QwikQueryOptions {
   /** The CDN whose tag header is written (default exponential: X-Exponential-Cache-Tags; cloudflare: Cache-Tag). */
   cdn?: CdnName;
@@ -68,15 +128,39 @@ function previewCookieOf(ev: RequestEventLike, name: string): string | undefined
 }
 
 /**
- * Runs a query in a routeLoader$ (or onGet) and returns its data. The page gets the purge tags of the answer in the tag
- * header of the CDN by the rules of applyCacheTags: joined with the tags of other loaders (loaders running in parallel
- * share ev.headers, so none loses the other's tags), none on a private or cookie-setting page, and no-store when they
- * do not fit into one header. With the preview cookie, it runs `previewDocument` with the variables plus `token` (a
- * GraphQL variable) and the page is made private (makePrivate): private, no-store, no tag header, no CDN cache header,
- * Vary: Cookie.
+ * Runs a query in a `routeLoader$` (or `onGet`) and returns its data, and tags the page for the CDN.
  *
- *   export const usePage = routeLoader$((ev) =>
- *     exponentialQuery(ev, client, PAGE, { alias: ev.params.path }, { cdn: 'cloudflare', previewDocument: PREVIEW }));
+ * Without a preview cookie: the purge tags of the answer go into the CDN's tag header of `ev.headers`, by the rules of
+ * the client's `applyCacheTags`: joined with the tags of other loaders (loaders running in parallel share
+ * `ev.headers`), none on a page that is private or sets a cookie, and `no-store` (or `overflowCacheControl`) when they do
+ * not fit into one header.
+ *
+ * With the preview cookie (any value): the page is made private (`makePrivate`: `private, no-store`, no tag header, no
+ * CDN cache header, `Vary: Cookie`), before and again after the query. When `previewDocument` is set and the cookie is
+ * a well-formed token, that document runs with the variables plus `token`; otherwise the normal document runs.
+ *
+ * Errors of the client (`ExponentialError`) are thrown as they are: the loader fails unless you catch them.
+ *
+ * @param ev - The request event of the loader.
+ * @param client - A client of the site (only `execute` is used).
+ * @param document - The query.
+ * @param variables - Its variables.
+ * @param options - See {@link QwikQueryOptions}.
+ * @returns The data of the answer.
+ *
+ * @example
+ * ```ts
+ * import { createClient } from '@exponentialcms/client';
+ * import { exponentialQuery, type RequestEventLike } from '@exponentialcms/qwik';
+ *
+ * const client = createClient({ url: 'https://cms.example.com', siteaccess: 'site' });
+ * const PAGE = 'query ($alias: String!) { node(urlAlias: $alias) { name } }';
+ *
+ * // export const usePage = routeLoader$((ev) => load(ev));
+ * export function load(ev: RequestEventLike) {
+ *   return exponentialQuery<{ node: { name: string } | null }>(ev, client, PAGE, { alias: ev.params?.['path'] ?? '' }, { cdn: 'cloudflare' });
+ * }
+ * ```
  */
 export async function exponentialQuery<TData = unknown, TVariables extends Record<string, unknown> = Record<string, unknown>>(
   ev: RequestEventLike,
@@ -104,7 +188,21 @@ export async function exponentialQuery<TData = unknown, TVariables extends Recor
   return result.data;
 }
 
-/** The default limit of a webhook body: 1 MB. */
+/**
+ * The default size limit of a webhook body in `onPostWebhook()`: 1 048 576 bytes (1 MiB). A larger body is
+ * answered 413 without being read to the end.
+ *
+ * @example
+ * ```ts
+ * import { DEFAULT_BODY_LIMIT, onPostWebhook } from '@exponentialcms/qwik';
+ *
+ * export const onPost = onPostWebhook({
+ *   secret: process.env['EXPONENTIAL_WEBHOOK_SECRET'] ?? 'set-me',
+ *   invalidate: () => undefined,
+ *   limitBytes: DEFAULT_BODY_LIMIT / 4, // 256 KiB
+ * });
+ * ```
+ */
 export const DEFAULT_BODY_LIMIT = 1_048_576;
 
 function plain(status: number, text: string, extra: Record<string, string> = {}): Response {
@@ -112,13 +210,28 @@ function plain(status: number, text: string, extra: Record<string, string> = {})
 }
 
 /**
- * The onPost handler of Exponential's webhooks: reads the body raw (at most `limitBytes`, 1 MB by default, checked
- * when the handler is built; 413 beyond), checks the signature over those bytes and hands the cache tags of the event
- * to `invalidate`; sends 204, or 401 for a forged or stale event, 405 with Allow: POST for other methods.
+ * The `onPost` handler of Exponential's webhooks. It sends 405 with `Allow: POST` for other methods and 500 when a
+ * middleware already read the body; otherwise it hands the request to the client's `createWebhookReceiver`: the body
+ * is read raw (at most `limitBytes`, 413 beyond), the signature is checked over those bytes (401 for a forged or stale
+ * request), a repeated delivery is answered 200, and the cache tags of the event go to `invalidate`; then 204.
  *
- *   // src/routes/api/revalidate/index.ts
- *   export const onPost = onPostWebhook({ secret: process.env.EXPONENTIAL_WEBHOOK_SECRET!,
- *                                         invalidate: (tags) => cdn.purgeTags(tags) });
+ * An error thrown by `invalidate` is not caught: Qwik answers 500 and Exponential sends the delivery again.
+ *
+ * @param options - The client's `WebhookReceiverOptions` plus `limitBytes` (default 1 MiB; it replaces `maxBodyBytes`).
+ * @throws TypeError when `limitBytes` is not a positive integer, or the secret is empty (when the handler is built).
+ *
+ * @example
+ * ```ts
+ * import { onPostWebhook } from '@exponentialcms/qwik';
+ *
+ * declare const cdn: { purgeTags(tags: string[]): Promise<void> };
+ *
+ * // src/routes/api/revalidate/index.ts
+ * export const onPost = onPostWebhook({
+ *   secret: process.env['EXPONENTIAL_WEBHOOK_SECRET'] ?? 'set-me',
+ *   invalidate: (tags) => cdn.purgeTags(tags),
+ * });
+ * ```
  */
 export function onPostWebhook(options: WebhookReceiverOptions & { limitBytes?: number }): RequestHandlerLike {
   const limit = options.limitBytes ?? DEFAULT_BODY_LIMIT;
@@ -142,11 +255,23 @@ export function onPostWebhook(options: WebhookReceiverOptions & { limitBytes?: n
 
 
 /**
- * The onGet handler of the preview route: /api/preview?token=<preview token>&to=/path. It checks the token with the
- * site, keeps it in an HttpOnly cookie and redirects to a path of this site only.
+ * The `onGet` handler of the preview route, `/api/preview?token=<preview token>&to=/path`: the client's
+ * `createPreviewHandler`. It checks the token with the site, keeps it in an `HttpOnly` cookie and redirects (307) to a
+ * path of this site only; 400 without a well-formed token, 401 when the site refuses it, 503 when the site cannot be
+ * asked, 405 for other methods; always `no-store`.
  *
- *   // src/routes/api/preview/index.ts
- *   export const onGet = onGetPreview({ client });
+ * @param options - The client's `PreviewHandlerOptions` (`client`, `maxAgeSeconds`, `cookieName`, `secure`, `path`).
+ *
+ * @example
+ * ```ts
+ * import { createClient } from '@exponentialcms/client';
+ * import { onGetPreview } from '@exponentialcms/qwik';
+ *
+ * const client = createClient({ url: 'https://cms.example.com' });
+ *
+ * // src/routes/api/preview/index.ts
+ * export const onGet = onGetPreview({ client, maxAgeSeconds: 900 });
+ * ```
  */
 export function onGetPreview(options: PreviewHandlerOptions): RequestHandlerLike {
   const handle = createPreviewHandler(options);
@@ -156,10 +281,18 @@ export function onGetPreview(options: PreviewHandlerOptions): RequestHandlerLike
 }
 
 /**
- * The onGet handler that ends a preview: drops the cookie and redirects to a path of this site.
+ * The `onGet` handler that ends a preview: drops the preview cookie and redirects (307) to `?to=`, a path of this
+ * site only (anything else goes to `/`).
  *
- *   // src/routes/api/preview/exit/index.ts
- *   export const onGet = onGetPreviewExit();
+ * @param options - `cookieName` and `path`, the same as given to `onGetPreview`.
+ *
+ * @example
+ * ```ts
+ * import { onGetPreviewExit } from '@exponentialcms/qwik';
+ *
+ * // src/routes/api/preview/exit/index.ts
+ * export const onGet = onGetPreviewExit();
+ * ```
  */
 export function onGetPreviewExit(options: { cookieName?: string; path?: string } = {}): RequestHandlerLike {
   const handle = createPreviewExitHandler(options);

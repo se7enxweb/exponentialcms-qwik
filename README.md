@@ -16,9 +16,10 @@ npm install @exponentialcms/client @exponentialcms/qwik
 ## Pages
 
 ```tsx
-// src/lib/exponential.ts (server code only)
+// src/lib/exponential.ts
+// (server code only)
 import { createClient } from '@exponentialcms/client';
-export const client = createClient({ url: process.env.EXPONENTIAL_URL!, siteaccess: 'site' });
+export const client = createClient({ url: process.env['EXPONENTIAL_URL'] ?? 'https://cms.example.com', siteaccess: 'site' });
 
 // src/routes/[...path]/index.tsx
 import { component$ } from '@builder.io/qwik';
@@ -27,14 +28,15 @@ import { exponentialQuery } from '@exponentialcms/qwik';
 import { client } from '~/lib/exponential';
 
 const PAGE = 'query ($alias: String!) { node(urlAlias: $alias) { name } }';
-const PREVIEW = 'query ($alias: String!, $token: String!) { preview(token: $token) { name } }';
+// alias the preview field as `node`, so the component reads the same shape for drafts
+const PREVIEW = 'query ($alias: String!, $token: String!) { node: preview(token: $token) { name } }';
 
 export const onGet: RequestHandler = ({ cacheControl }) => {
   cacheControl({ public: true, maxAge: 60, sMaxAge: 3600 });
 };
 
 export const usePage = routeLoader$((ev) =>
-  exponentialQuery(ev, client, PAGE, { alias: ev.params.path }, { cdn: 'cloudflare', previewDocument: PREVIEW }),
+  exponentialQuery<{ node: { name: string } | null }>(ev, client, PAGE, { alias: ev.params['path'] ?? '' }, { cdn: 'cloudflare', previewDocument: PREVIEW }),
 );
 
 export default component$(() => <h1>{usePage().value.node?.name}</h1>);
@@ -49,9 +51,10 @@ reads the draft and the page gets `Cache-Control: private, no-store`, no tag hea
 ```ts
 // src/routes/api/revalidate/index.ts
 import { onPostWebhook } from '@exponentialcms/qwik';
-export const onPost = onPostWebhook({ secret: process.env.EXPONENTIAL_WEBHOOK_SECRET!, invalidate: (tags) => cdn.purgeTags(tags) });
+export const onPost = onPostWebhook({ secret: process.env['EXPONENTIAL_WEBHOOK_SECRET'] ?? 'set-me', invalidate: (tags) => cdn.purgeTags(tags) });
 
-// src/routes/api/preview/index.ts: /api/preview?token=<preview token>&to=/news/a
+// src/routes/api/preview/index.ts
+// GET /api/preview?token=<preview token>&to=/news/a
 import { onGetPreview } from '@exponentialcms/qwik';
 export const onGet = onGetPreview({ client });
 
@@ -82,7 +85,47 @@ export const onGet = onGetPreviewExit();
 - Tags are never cut: too many for one header give `no-store` (opt in to a short public max-age with
   `overflowCacheControl`).
 
-See [docs/guide.md](docs/guide.md) for the longer how-to.
+## Features
+
+- **Loaders that tag pages**: `exponentialQuery()` in `routeLoader$` returns the data and writes the purge tags of the
+  answer into the CDN's tag header (Cloudflare, Fastly, Netlify, Akamai or Exponential's own), merged across parallel
+  loaders, never on private or cookie-setting pages, and `no-store` when they do not fit into one header.
+- **Drafts for editors**: with the preview cookie the loader reads `previewDocument` with the token and makes the
+  page private; `onGetPreview()` and `onGetPreviewExit()` are the routes.
+- **Revalidation**: `onPostWebhook()` verifies Exponential's signed webhooks over the raw body (size-limited),
+  de-duplicates deliveries and hands the event's tags to your purge function.
+- **Structural types**: nothing of Qwik is imported; any Qwik City request event fits, and tests need no Qwik.
+- ESM and CommonJS, strict types, no runtime dependency besides the client peer.
+
+## Compatibility
+
+| | Supported | Tested in CI |
+|---|---|---|
+| Node.js | 20, 22, 24 | yes |
+| Qwik City | 1.x (structural types) | no (a stand-in with the same fields is) |
+| Adapters: Node, Vercel Edge, Netlify Edge, Cloudflare Pages, Deno, static | current | no (Web APIs only) |
+| `@exponentialcms/client` | ^1.0.0 | yes (pinned commit) |
+| Exponential | 6.0 and later, GraphQL API on | daily live job |
+
+## Documentation
+
+Start at **[docs/README.md](docs/README.md)** (reading paths for beginners, framework developers, operations and
+maintainers): [getting started](docs/getting-started.md), [installation](docs/installation.md),
+[configuration](docs/configuration.md), [API reference](docs/api-reference.md), [loaders](docs/loaders.md),
+[previews](docs/previews.md), [webhooks](docs/webhooks.md), [caching](docs/caching.md),
+[SSR, SSG and edge](docs/rendering-ssr-ssg-edge.md), [authentication](docs/authentication.md),
+[errors](docs/errors-and-retries.md), [languages](docs/i18n.md), [testing](docs/testing.md),
+[security](docs/security.md), [performance](docs/performance.md), [troubleshooting](docs/troubleshooting.md),
+[FAQ](docs/faq.md), [upgrading](docs/upgrading.md), [maintainers](docs/maintainers.md), [glossary](docs/glossary.md),
+[Exponential background](docs/exponential-background.md), the [one-page guide](docs/guide.md), and
+[8 runnable examples](examples/README.md).
+
+## Development
+
+```bash
+npm ci
+npm run lint && npm run typecheck && npm test && npm run build && npm run docs:check && npm run examples
+```
 
 ## License
 

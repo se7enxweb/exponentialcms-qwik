@@ -1,4 +1,19 @@
-# Guide: Exponential with Qwik City
+# Guide: Exponential with Qwik City, on one page
+
+**What this is.** The whole package on one page: set-up, loaders, previews, revalidation and common problems, with
+links to the deep dives ([loaders.md](loaders.md), [previews.md](previews.md), [webhooks.md](webhooks.md),
+[caching.md](caching.md)). **When to use it.** A quick read before building, or a refresher.
+
+Quick example:
+
+```ts
+import { routeLoader$ } from '@builder.io/qwik-city';
+import { exponentialQuery } from '@exponentialcms/qwik';
+
+export const usePage = routeLoader$((ev) =>
+  exponentialQuery(ev, client, 'query ($alias: String!) { node(urlAlias: $alias) { name } }', { alias: ev.params['path'] ?? '' }, { cdn: 'cloudflare' }),
+);
+```
 
 ## Setup
 
@@ -15,8 +30,12 @@ Pages that a CDN caches should be rendered with an anonymous client.
 ## Queries in routeLoader$
 
 ```ts
+import { routeLoader$ } from '@builder.io/qwik-city';
+import { exponentialQuery } from '@exponentialcms/qwik';
+
+const PAGE = 'query ($alias: String!) { node(urlAlias: $alias) { name } }';
 export const usePage = routeLoader$(async (ev) => {
-  const data = await exponentialQuery(ev, client, PAGE, { alias: ev.params.path }, { cdn: 'cloudflare' });
+  const data = await exponentialQuery<{ node: { name: string } | null }>(ev, client, PAGE, { alias: ev.params['path'] ?? '' }, { cdn: 'cloudflare' });
   if (!data.node) throw ev.error(404, 'not found');
   return data;
 });
@@ -55,6 +74,8 @@ The preview cookie is read through `ev.cookie` and, without it, from the Cookie 
 In the admin of Exponential, add a webhook end point with `Payload=event` pointing to `/api/revalidate`.
 
 ```ts
+// src/routes/api/revalidate/index.ts
+import { onPostWebhook } from '@exponentialcms/qwik';
 export const onPost = onPostWebhook({ secret: process.env.EXPONENTIAL_WEBHOOK_SECRET!, invalidate: (tags) => cdn.purgeTags(tags) });
 ```
 
