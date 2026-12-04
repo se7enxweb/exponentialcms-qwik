@@ -39,8 +39,8 @@ export default component$(() => <h1>{usePage().value.node?.name}</h1>);
 ```
 
 The page gets `Cache-Tag: ez-all,c312,l868` (several loaders join their tags). With the preview cookie, the loader
-reads the draft and the page gets `Cache-Control: private, no-store`, no tag header and no `CDN-Cache-Control`, even
-when `onGet` set a public policy.
+reads the draft and the page gets `Cache-Control: private, no-store`, no tag header, no CDN cache header and
+`Vary: Cookie`, even when `onGet` set a public policy.
 
 ## Webhook and previews
 
@@ -70,13 +70,15 @@ export const onGet = onGetPreviewExit();
 ## Security notes
 
 - **Drafts never reach a shared cache**: with the preview cookie the page is `private, no-store`, the tag header and
-  the CDN cache headers (`CDN-Cache-Control`, `Vercel-CDN-Cache-Control`, `Netlify-CDN-Cache-Control`,
-  `Surrogate-Control`) are removed.
+  every CDN cache header (`CDN-Cache-Control`, `Cloudflare-CDN-Cache-Control`, `Vercel-CDN-Cache-Control`,
+  `Netlify-CDN-Cache-Control`, `Surrogate-Control`, `Edge-Control`, `X-Accel-Expires`) are removed, and `Vary: Cookie`
+  is added (`makePrivate` of the client).
 - The preview token goes to the API as a GraphQL variable, and only a well-formed token is used.
 - Keep the client in server code (`routeLoader$`, `server$`, route handlers): an API key never belongs in a
   component that runs in the browser. The visitor's cookies are never sent to the API.
 - The webhook body is read raw with a size limit, and the signature is checked before anything is purged.
-- Tags are never cut: too many for one header give a short max-age instead.
+- Tags are never cut: too many for one header give `no-store` (opt in to a short public max-age with
+  `overflowCacheControl`).
 
 See [docs/guide.md](docs/guide.md) for the longer how-to.
 

@@ -61,12 +61,17 @@ test('with the preview cookie: the draft, private, no tags, no CDN cache headers
   ev.headers.set('Cache-Tag', 'old');
   ev.headers.set('Cache-Control', 'public, max-age=600');
   ev.headers.set('CDN-Cache-Control', 'max-age=3600');
+  for (const name of ['Cloudflare-CDN-Cache-Control', 'Vercel-CDN-Cache-Control', 'Netlify-CDN-Cache-Control', 'Surrogate-Control', 'Edge-Control', 'X-Accel-Expires']) ev.headers.set(name, '600');
   const data = await exponentialQuery(ev, client, PAGE, { alias: 'news' }, { cdn: 'cloudflare', previewDocument: PREVIEW });
   assert.deepEqual(data, { node: { name: 'draft' } });
   assert.deepEqual(calls[0]?.variables, { alias: 'news', token: 'tok-1' });
   assert.equal(ev.headers.get('Cache-Control'), 'private, no-store');
   assert.equal(ev.headers.get('Cache-Tag'), null);
   assert.equal(ev.headers.get('CDN-Cache-Control'), null);
+  for (const name of ['Cloudflare-CDN-Cache-Control', 'Vercel-CDN-Cache-Control', 'Netlify-CDN-Cache-Control', 'Surrogate-Control', 'Edge-Control', 'X-Accel-Expires']) {
+    assert.equal(ev.headers.get(name), null, name);
+  }
+  assert.equal(ev.headers.get('Vary'), 'Cookie');
   // the Cookie header is read when the event has no cookie store; a malformed token runs the live document
   const raw: RequestEventLike = { request: new Request('https://x/', { headers: { Cookie: 'exp_preview=<bad>' } }), headers: new Headers() };
   await exponentialQuery(raw, client, PAGE, { alias: 'x' }, { previewDocument: PREVIEW });
@@ -74,14 +79,43 @@ test('with the preview cookie: the draft, private, no tags, no CDN cache headers
   assert.equal(calls.at(-1)?.query, PAGE);
 });
 
-test('too many tags: no tag header and a short max-age', async () => {
+test('too many tags: no tag header, no CDN cache header, no-store for the rest of the page', async () => {
   const { client } = siteClient(Array.from({ length: 3000 }, (_, i) => `c${i}`).join(' '));
   const { ev } = requestEvent('https://x/');
+  ev.headers.set('Cache-Control', 'public, max-age=600');
   ev.headers.set('CDN-Cache-Control', 'max-age=3600');
-  await exponentialQuery(ev, client, PAGE, { alias: 'a' }, { cdn: 'cloudflare', fallbackMaxAge: 15 });
+  await exponentialQuery(ev, client, PAGE, { alias: 'a' }, { cdn: 'cloudflare' });
   assert.equal(ev.headers.get('Cache-Tag'), null);
-  assert.equal(ev.headers.get('Cache-Control'), 'public, max-age=15');
+  assert.equal(ev.headers.get('Cache-Control'), 'no-store');
   assert.equal(ev.headers.get('CDN-Cache-Control'), null);
+  await exponentialQuery(ev, siteClient('c1').client, PAGE, { alias: 'b' }, { cdn: 'cloudflare' });
+  assert.equal(ev.headers.get('Cache-Tag'), null, 'a later loader does not tag an overflowed page');
+  assert.equal(ev.headers.get('Cache-Control'), 'no-store');
+  const optIn = requestEvent('https://x/');
+  await exponentialQuery(optIn.ev, client, PAGE, { alias: 'a' }, { cdn: 'cloudflare', overflowCacheControl: 'public, max-age=15' });
+  assert.equal(optIn.ev.headers.get('Cache-Control'), 'public, max-age=15');
+});
+
+test('loaders in parallel keep each other\'s tags; a page that sets a cookie is private', async () => {
+  const slow = createClient({
+    url: 'https://cms.example.com',
+    retry: false,
+    fetch: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return new Response(JSON.stringify({ data: {} }), { headers: { 'Content-Type': 'application/json', 'X-Exponential-Cache-Tags': 'ez-all c1' } });
+    },
+  });
+  const fast = siteClient('ez-all c2');
+  const { ev } = requestEvent('https://x/');
+  await Promise.all([exponentialQuery(ev, slow, PAGE, { alias: 'a' }, { cdn: 'cloudflare' }), exponentialQuery(ev, fast.client, PAGE, { alias: 'b' }, { cdn: 'cloudflare' })]);
+  assert.deepEqual((ev.headers.get('Cache-Tag') ?? '').split(',').sort(), ['c1', 'c2', 'ez-all']);
+  const cookie = requestEvent('https://x/');
+  cookie.ev.headers.append('Set-Cookie', 'cart=1');
+  cookie.ev.headers.set('CDN-Cache-Control', 'max-age=60');
+  await exponentialQuery(cookie.ev, fast.client, PAGE, { alias: 'b' }, { cdn: 'cloudflare' });
+  assert.equal(cookie.ev.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(cookie.ev.headers.get('Cache-Tag'), null);
+  assert.equal(cookie.ev.headers.get('CDN-Cache-Control'), null);
 });
 
 test('onPostWebhook: signature, method, limit', async () => {
@@ -101,6 +135,10 @@ test('onPostWebhook: signature, method, limit', async () => {
   const get = requestEvent('https://x/api/revalidate');
   await onPost(get.ev);
   assert.equal(get.sent[0]?.status, 405);
+  assert.equal(get.sent[0]?.headers.get('Allow'), 'POST');
+  for (const bad of [Number.NaN, 0, -1]) {
+    assert.throws(() => onPostWebhook({ secret: 's', invalidate: () => undefined, limitBytes: bad }), TypeError);
+  }
   const big = await post('x'.repeat(600), 's');
   await onPost(big.ev);
   assert.equal(big.sent[0]?.status, 413);

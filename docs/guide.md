@@ -23,11 +23,14 @@ export const usePage = routeLoader$(async (ev) => {
 ```
 
 - The purge tags of every answer are written to `ev.headers` in the tag header of the CDN (`cdn`: `exponential` by
-  default, `cloudflare`, `fastly`, `netlify`, `akamai`), joined with the tags of loaders that ran before.
+  default, `cloudflare`, `fastly`, `netlify`, `akamai`), by `applyCacheTags` of the client: joined with the tags of
+  other loaders, also when loaders run in parallel (they share `ev.headers`).
 - `prefix` separates several sites in one CDN zone.
-- A page whose Cache-Control is already private or no-store gets no tags.
-- Too many tags for one header: no tag header, `Cache-Control: public, max-age=60` (`fallbackMaxAge`), and the CDN
-  cache headers are removed, since a purge could not reach the page.
+- A page whose Cache-Control is private or no-store gets no tags and loses its CDN cache headers; a page that sets a
+  cookie through `ev.headers` is made private.
+- Too many tags for one header: no tag header, no CDN cache header and `Cache-Control: no-store` for the rest of the
+  page, since a purge could not reach it. Give `overflowCacheControl: 'public, max-age=60'` only if a minute of stale
+  content is acceptable.
 
 Set the cache policy of the page in `onGet` or `onRequest` (`cacheControl(...)`); they run before the loaders, so a
 draft can still be made private.
@@ -40,7 +43,8 @@ draft can still be made private.
    (`exp_preview`, 10 minutes, `Secure` on https) and redirects to `/news/a`; anything that is not a path of this site
    goes to `/`.
 3. While the cookie is there, `exponentialQuery` runs `previewDocument` with the variables plus `token` (a GraphQL
-   variable) and makes the page `private, no-store` without tags or `CDN-Cache-Control`.
+   variable) and makes the page private (`makePrivate`): `private, no-store`, no tags, no CDN cache header,
+   `Vary: Cookie`.
 4. `onGetPreviewExit()` drops the cookie.
 
 The preview cookie is read through `ev.cookie` and, without it, from the Cookie header of the request. Options of

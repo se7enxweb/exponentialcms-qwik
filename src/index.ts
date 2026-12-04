@@ -11,12 +11,12 @@
  */
 
 import {
-  CacheTagOverflowError,
   PREVIEW_COOKIE,
-  cdnCacheTagHeaders,
+  applyCacheTags,
   createPreviewExitHandler,
   createPreviewHandler,
   createWebhookReceiver,
+  makePrivate,
   readCookie,
   webhookResponse,
   type CdnName,
@@ -53,18 +53,14 @@ export interface QwikQueryOptions {
   previewCookie?: string;
   /** The document that reads the draft while the preview cookie is there; it gets the variables plus `token`. */
   previewDocument?: string;
-  /** Seconds a page may be cached when its tags do not fit into one header (default 60). */
-  fallbackMaxAge?: number;
+  /**
+   * Cache-Control when the tags do not fit into one header (default no-store: nothing caches a page a purge cannot
+   * reach). Give e.g. 'public, max-age=60' only if a minute of stale content is acceptable.
+   */
+  overflowCacheControl?: string;
 }
 
-const PRIVATE = 'private, no-store';
 const TOKEN = /^[\w.-]{1,4096}$/;
-/** Headers through which Qwik's cacheControl() and the CDNs set shared caching: removed on a draft. */
-const SHARED_CACHE_HEADERS = ['CDN-Cache-Control', 'Vercel-CDN-Cache-Control', 'Netlify-CDN-Cache-Control', 'Surrogate-Control'];
-
-function tagHeaderName(cdn: CdnName): string {
-  return Object.keys(cdnCacheTagHeaders(['ez-all'], cdn))[0] ?? 'X-Exponential-Cache-Tags';
-}
 
 function previewCookieOf(ev: RequestEventLike, name: string): string | undefined {
   const fromStore = ev.cookie?.get(name)?.value;
@@ -73,9 +69,11 @@ function previewCookieOf(ev: RequestEventLike, name: string): string | undefined
 
 /**
  * Runs a query in a routeLoader$ (or onGet) and returns its data. The page gets the purge tags of the answer in the tag
- * header of the CDN, joined with tags set before. With the preview cookie, it runs `previewDocument` with the
- * variables plus `token` (a GraphQL variable) and the page gets `Cache-Control: private, no-store`, no tags, and no
- * CDN-Cache-Control.
+ * header of the CDN by the rules of applyCacheTags: joined with the tags of other loaders (loaders running in parallel
+ * share ev.headers, so none loses the other's tags), none on a private or cookie-setting page, and no-store when they
+ * do not fit into one header. With the preview cookie, it runs `previewDocument` with the variables plus `token` (a
+ * GraphQL variable) and the page is made private (makePrivate): private, no-store, no tag header, no CDN cache header,
+ * Vary: Cookie.
  *
  *   export const usePage = routeLoader$((ev) =>
  *     exponentialQuery(ev, client, PAGE, { alias: ev.params.path }, { cdn: 'cloudflare', previewDocument: PREVIEW }));
@@ -87,99 +85,61 @@ export async function exponentialQuery<TData = unknown, TVariables extends Recor
   variables?: TVariables,
   options: QwikQueryOptions = {},
 ): Promise<TData> {
-  const cdn = options.cdn ?? 'exponential';
-  const name = tagHeaderName(cdn);
   const cookie = previewCookieOf(ev, options.previewCookie ?? PREVIEW_COOKIE);
   if (cookie !== undefined) {
-    ev.headers.set('Cache-Control', PRIVATE);
-    ev.headers.delete(name);
-    for (const header of SHARED_CACHE_HEADERS) ev.headers.delete(header);
+    makePrivate(ev.headers);
     const result =
       options.previewDocument !== undefined && TOKEN.test(cookie)
         ? await client.execute<TData>(options.previewDocument, { ...(variables ?? {}), token: cookie })
         : await client.execute<TData, TVariables>(document, variables);
+    // a loader that ran in between must not have made the draft public again
+    makePrivate(ev.headers);
     return result.data;
   }
   const result = await client.execute<TData, TVariables>(document, variables);
-  if (/\b(private|no-store)\b/i.test(ev.headers.get('Cache-Control') ?? '')) {
-    // a page kept out of shared caches has nothing to purge there
-    return result.data;
-  }
-  const before = (ev.headers.get(name) ?? '').split(/[\s,]+/).filter(Boolean);
-  try {
-    const added = Object.values(cdnCacheTagHeaders(result.cacheTags, cdn, options.prefix ?? ''))[0]?.split(/[\s,]+/) ?? [];
-    for (const [header, value] of Object.entries(cdnCacheTagHeaders([...before, ...added], cdn))) ev.headers.set(header, value);
-  } catch (error) {
-    if (!(error instanceof CacheTagOverflowError)) throw error;
-    ev.headers.delete(name);
-    ev.headers.set('Cache-Control', `public, max-age=${Math.max(0, Math.floor(options.fallbackMaxAge ?? 60))}`);
-    for (const header of SHARED_CACHE_HEADERS) ev.headers.delete(header);
-  }
+  const applyOptions: { cdn: CdnName; prefix?: string; overflowCacheControl?: string } = { cdn: options.cdn ?? 'exponential' };
+  if (options.prefix !== undefined) applyOptions.prefix = options.prefix;
+  if (options.overflowCacheControl !== undefined) applyOptions.overflowCacheControl = options.overflowCacheControl;
+  applyCacheTags(ev.headers, result.cacheTags, applyOptions);
   return result.data;
 }
 
 /** The default limit of a webhook body: 1 MB. */
 export const DEFAULT_BODY_LIMIT = 1_048_576;
 
-async function readLimited(request: Request, limit: number): Promise<Uint8Array<ArrayBuffer> | null> {
-  const declared = Number(request.headers.get('Content-Length'));
-  if (Number.isFinite(declared) && declared > limit) return null;
-  if (!request.body) return new Uint8Array(0);
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > limit) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
-}
-
-function plain(status: number, text: string): Response {
-  return new Response(text, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+function plain(status: number, text: string, extra: Record<string, string> = {}): Response {
+  return new Response(text, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...extra } });
 }
 
 /**
- * The onPost handler of Exponential's webhooks: reads the body raw (at most 1 MB, 413 beyond), checks the signature
- * and hands the cache tags of the event to `invalidate`; sends 204, or 401 for a forged or stale event.
+ * The onPost handler of Exponential's webhooks: reads the body raw (at most `limitBytes`, 1 MB by default, checked
+ * when the handler is built; 413 beyond), checks the signature over those bytes and hands the cache tags of the event
+ * to `invalidate`; sends 204, or 401 for a forged or stale event, 405 with Allow: POST for other methods.
  *
  *   // src/routes/api/revalidate/index.ts
  *   export const onPost = onPostWebhook({ secret: process.env.EXPONENTIAL_WEBHOOK_SECRET!,
  *                                         invalidate: (tags) => cdn.purgeTags(tags) });
  */
 export function onPostWebhook(options: WebhookReceiverOptions & { limitBytes?: number }): RequestHandlerLike {
-  const receive = createWebhookReceiver(options);
   const limit = options.limitBytes ?? DEFAULT_BODY_LIMIT;
+  if (!Number.isInteger(limit) || limit < 1) {
+    throw new TypeError('limitBytes is a positive integer number of bytes');
+  }
+  const receive = createWebhookReceiver({ ...options, maxBodyBytes: limit });
   return async (ev) => {
     const request = ev.request;
     if (request.method !== 'POST') {
-      ev.send(webhookResponse({ status: 405, reason: 'POST only' }));
+      ev.send(plain(405, 'POST only', { Allow: 'POST' }));
       return;
     }
     if (request.bodyUsed) {
       ev.send(plain(500, 'the request body was read before the webhook handler'));
       return;
     }
-    const body = await readLimited(request, limit);
-    if (body === null) {
-      ev.send(plain(413, `the request body is larger than ${limit} bytes`));
-      return;
-    }
-    ev.send(webhookResponse(await receive(new Request(request.url, { method: 'POST', headers: request.headers, body }))));
+    ev.send(webhookResponse(await receive(request)));
   };
 }
+
 
 /**
  * The onGet handler of the preview route: /api/preview?token=<preview token>&to=/path. It checks the token with the
