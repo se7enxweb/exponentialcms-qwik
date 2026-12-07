@@ -1,21 +1,31 @@
 # @exponentialcms/qwik
 
-[![CI](https://github.com/se7enxweb/exponentialcms-qwik/actions/workflows/ci.yml/badge.svg)](https://github.com/se7enxweb/exponentialcms-qwik/actions/workflows/ci.yml) [![Live integration](https://github.com/se7enxweb/exponentialcms-qwik/actions/workflows/live.yml/badge.svg)](https://github.com/se7enxweb/exponentialcms-qwik/actions/workflows/live.yml) [![License: MIT OR LGPL-2.1-or-later OR GPL-2.0-or-later](https://img.shields.io/badge/license-MIT%20OR%20LGPL--2.1--or--later%20OR%20GPL--2.0--or--later-blue)](LICENSING.md) ![npm: not published yet](https://img.shields.io/badge/npm-not%20published%20yet-lightgrey)
+[![CI](https://github.com/se7enxweb/exponentialcms-qwik/actions/workflows/ci.yml/badge.svg)](https://github.com/se7enxweb/exponentialcms-qwik/actions/workflows/ci.yml) [![Live integration](https://github.com/se7enxweb/exponentialcms-qwik/actions/workflows/live.yml/badge.svg)](https://github.com/se7enxweb/exponentialcms-qwik/actions/workflows/live.yml) [![License: MIT OR LGPL-2.1-or-later OR GPL-2.0-or-later](https://img.shields.io/badge/license-MIT%20OR%20LGPL--2.1--or--later%20OR%20GPL--2.0--or--later-blue)](LICENSING.md)
 
-[Exponential CMS](https://github.com/se7enxweb/exponential) integration for **Qwik City**: queries in `routeLoader$`
-that tag the page for the CDN and keep drafts private, the webhook end point as `onPost`, and the draft preview
-routes as `onGet`. TypeScript, ESM and CommonJS, no runtime dependencies (`@exponentialcms/client` is a peer). The
-types are structural (a `RequestEvent` fits), so Qwik is not a dependency.
+[Exponential CMS](https://github.com/se7enxweb/exponential) integration for **Qwik City**, for Qwik developers who
+build a site on its GraphQL API: queries in `routeLoader$` that tag the page for the CDN and keep drafts private, the
+webhook end point as `onPost`, the draft preview routes as `onGet`, and the `RichText` and `ExpImage` components.
+TypeScript, ESM and CommonJS. The request event types are structural (a `RequestEvent` fits).
 
-> Status: 1.0.0, not published yet. Peer: `@exponentialcms/client` ^1.0.0.
+## Install
 
-> New here? The [5-minute Hello World](https://github.com/se7enxweb/create-exponentialcms/blob/main/docs/getting-started.md) runs Exponential 6 in a container and puts a typed query on a page.
-
-```sh
-npm install @exponentialcms/client @exponentialcms/qwik
+```bash
+npm i @exponentialcms/qwik @exponentialcms/client @exponentialcms/richtext @builder.io/qwik
 ```
 
-## Pages
+> Not on npm yet: until the first release, install from GitHub instead:
+> `npm i github:se7enxweb/exponentialcms-qwik github:se7enxweb/exponentialcms-client github:se7enxweb/exponentialcms-richtext`.
+
+Peer dependencies: `@exponentialcms/client` ^1.0.0, `@exponentialcms/richtext` ^1.0.0 and `@builder.io/qwik` ^1.0.0
+(for the components; CI tests 1.20). Qwik City 1.x for the routes. Exponential 6.0 or later with the GraphQL API
+switched on. More: [docs/installation.md](docs/installation.md).
+
+New here? The [5-minute Hello World](https://github.com/se7enxweb/create-exponentialcms/blob/main/docs/getting-started.md)
+runs Exponential 6 in a container and puts a typed query on a page.
+
+## Quick start
+
+### Pages
 
 ```tsx
 // src/lib/exponential.ts
@@ -48,7 +58,7 @@ The page gets `Cache-Tag: ez-all,c312,l868` (several loaders join their tags). W
 reads the draft and the page gets `Cache-Control: private, no-store`, no tag header, no CDN cache header and
 `Vary: Cookie`, even when `onGet` set a public policy.
 
-## Webhook and previews
+### Webhook and previews
 
 ```ts
 // src/routes/api/revalidate/index.ts
@@ -65,27 +75,23 @@ import { onGetPreviewExit } from '@exponentialcms/qwik';
 export const onGet = onGetPreviewExit();
 ```
 
-## API
+### Rich text and images
 
-| Export | What it does |
-| --- | --- |
-| `exponentialQuery(ev, client, document, variables, options?)` | the data; tags the page (`cdn`, `prefix`), drafts with `previewDocument` and `private, no-store` |
-| `onPostWebhook(options)` | onPost: raw body (1 MB, 413 beyond), signature, `invalidate(tags)`, `ev.send()` of the answer |
-| `onGetPreview({ client })` | onGet of the preview route: token checked, HttpOnly cookie, redirect to a path of the site |
-| `onGetPreviewExit()` | onGet that drops the preview cookie |
+`RichText` and `ExpImage` are the Qwik form of the components of `@exponentialcms/react`. They are inline components
+(plain functions that return JSX): use them inside your `component$`, with the data of a `routeLoader$`.
 
-## Security notes
+```tsx
+import { component$ } from '@builder.io/qwik';
+import type { ImageValueLike } from '@exponentialcms/client';
+import { ExpImage, RichText } from '@exponentialcms/qwik';
 
-- **Drafts never reach a shared cache**: with the preview cookie the page is `private, no-store`, the tag header and
-  every CDN cache header (`CDN-Cache-Control`, `Cloudflare-CDN-Cache-Control`, `Vercel-CDN-Cache-Control`,
-  `Netlify-CDN-Cache-Control`, `Surrogate-Control`, `Edge-Control`, `X-Accel-Expires`) are removed, and `Vary: Cookie`
-  is added (`makePrivate` of the client).
-- The preview token goes to the API as a GraphQL variable, and only a well-formed token is used.
-- Keep the client in server code (`routeLoader$`, `server$`, route handlers): an API key never belongs in a
-  component that runs in the browser. The visitor's cookies are never sent to the API.
-- The webhook body is read raw with a size limit, and the signature is checked before anything is purged.
-- Tags are never cut: too many for one header give `no-store` (opt in to a short public max-age with
-  `overflowCacheControl`).
+export const Article = component$((props: { body: string | null; image: ImageValueLike | null }) => (
+  <article>
+    <ExpImage image={props.image} alias="i1200" srcSetAliases={['i480', 'i1200']} sizes="100vw" />
+    <RichText xml={props.body} headingOffset={1} resolveLink={(l) => (l.nodeId ? `/node/${l.nodeId}` : undefined)} />
+  </article>
+));
+```
 
 ## Features
 
@@ -96,18 +102,94 @@ export const onGet = onGetPreviewExit();
   page private; `onGetPreview()` and `onGetPreviewExit()` are the routes.
 - **Revalidation**: `onPostWebhook()` verifies Exponential's signed webhooks over the raw body (size-limited),
   de-duplicates deliveries and hands the event's tags to your purge function.
-- **Structural types**: nothing of Qwik is imported; any Qwik City request event fits, and tests need no Qwik.
-- ESM and CommonJS, strict types, no runtime dependency besides the client peer.
+- **Rich text and images**: `RichText` renders rich text as Qwik elements (links checked, your functions for links,
+  embeds and custom tags), `ExpImage` an image alias with width, height, srcset and lazy loading. Both are inline
+  components, so they need no optimizer pass of their own.
+- **Structural request types**: any Qwik City request event fits the loader and route helpers.
+- ESM and CommonJS, strict types, no runtime dependency (Qwik, the client and richtext are peers).
 
-## Compatibility
+## API reference
 
-| | Supported | Tested in CI |
+Every export with its signature and an example: [docs/api-reference.md](docs/api-reference.md) (generated from the
+TSDoc of the source by `npm run docs:api`).
+
+| Export | What it does |
+| --- | --- |
+| `exponentialQuery(ev, client, document, variables, options?)` | the data; tags the page (`cdn`, `prefix`), drafts with `previewDocument` and `private, no-store` |
+| `onPostWebhook(options)` | onPost: raw body (1 MB, 413 beyond), signature, `invalidate(tags)`, `ev.send()` of the answer |
+| `onGetPreview({ client })` | onGet of the preview route: token checked, HttpOnly cookie, redirect to a path of the site |
+| `onGetPreviewExit()` | onGet that drops the preview cookie |
+| `RichText` (`RichTextProps`, `RichTextComponents`) | an inline component: rich text as Qwik elements, no HTML string; your link, embed and custom-tag functions |
+| `ExpImage` (`ExpImageProps`) | an inline component: an `<img>` of one image alias with width, height, srcset, sizes, lazy loading |
+
+## Configuration
+
+The main options; every option with its full description: [docs/configuration.md](docs/configuration.md).
+
+| Function / component | Option | Type | Default |
+|---|---|---|---|
+| `exponentialQuery` | `cdn` | `'cloudflare' \| 'fastly' \| 'netlify' \| 'akamai' \| 'exponential'` | `exponential` |
+| `exponentialQuery` | `prefix` | `string` | none |
+| `exponentialQuery` | `previewCookie` | `string` | `exp_preview` |
+| `exponentialQuery` | `previewDocument` | `string` | none |
+| `exponentialQuery` | `overflowCacheControl` | `string` | `no-store` |
+| `onPostWebhook` | `secret`, `invalidate` | `string`, `(tags, event) => void \| Promise<void>` | (required) |
+| `onPostWebhook` | `limitBytes` | `number` | `1048576` (`DEFAULT_BODY_LIMIT`) |
+| `onGetPreview` | `client`, `maxAgeSeconds`, `cookieName`, `secure`, `path` | client, `number`, `string`, `boolean`, `string` | (required), `600`, `exp_preview`, by protocol, `/` |
+| `RichText` | `xml` / `document` | `string \| null \| undefined` / `RichTextDocument` | none (renders nothing) |
+| `RichText` | `resolveLink`, `links` | function, `RichTextLink[]` | the stored `href` |
+| `RichText` | `link`, `embed`, `custom` | functions returning JSX | `<a>`, nothing, a `data-custom` wrapper |
+| `RichText` | `headingOffset` | `number` | `0` |
+| `ExpImage` | `image`, `alias` | `ImageValueLike \| null \| undefined`, `string` | (required) |
+| `ExpImage` | `srcSetAliases`, `sizes`, `class`, `alt` | `string[]`, `string`, `string`, `string` | `[]`, none, none, `''` |
+| `ExpImage` | `loading` | `'lazy' \| 'eager'` | `'lazy'` |
+
+## Errors
+
+The package defines no error classes of its own. More: [docs/errors-and-retries.md](docs/errors-and-retries.md).
+
+| Error / answer | When |
+|---|---|
+| client errors (`ExponentialGraphQLError`, `ExponentialRateLimitError`, `ExponentialHttpError`, `ExponentialNetworkError`, `ExponentialTimeoutError`, `ExponentialShieldChallengeError`) | thrown by `exponentialQuery` as the client throws them: the loader fails unless you catch them |
+| `TypeError` | a bad `prefix`; building `onPostWebhook` with an empty secret or a bad `limitBytes`; building the preview handlers with a bad cookie name, path or max age |
+| `400` / `401` / `405` / `413` / `500` from `onPostWebhook` | no event; a bad signature; another method; a body over the limit; a body read before, or `invalidate` threw |
+| `400` / `401` / `503` from `onGetPreview` | no well-formed token; the site refused it; the site could not be reached |
+| `XmlParseError` (of `@exponentialcms/richtext`) | `RichText` got XML that does not parse (while rendering) |
+
+## Runtime compatibility
+
+| Runtime | Supported | Tested in CI |
 |---|---|---|
-| Node.js | 20, 22, 24 | yes |
-| Qwik City | 1.x (structural types) | no (a stand-in with the same fields is) |
-| Adapters: Node, Vercel Edge, Netlify Edge, Cloudflare Pages, Deno, static | current | no (Web APIs only) |
-| `@exponentialcms/client` | ^1.0.0 | yes (pinned commit) |
-| Exponential | 6.0 and later, GraphQL API on | daily live job |
+| Node.js 20, 22, 24 | yes | yes |
+| Qwik 1.x (`RichText`, `ExpImage`) | yes | yes with 1.20: the tests render them with `renderToString` of `@builder.io/qwik/server` |
+| Qwik City 1.x | yes (structural types) | not tested in CI: a stand-in with the same fields is |
+| Adapters: Node, Vercel Edge, Netlify Edge, Cloudflare Pages, Deno, static | current | not tested in CI: Web APIs only |
+| Exponential | 6.0 and later, GraphQL API on | a daily live job |
+
+## Security
+
+- **API keys stay on the server**: keep the client in server code (`routeLoader$`, `server$`, route handlers); an API
+  key never belongs in a component that runs in the browser.
+- **Drafts never reach a shared cache**: with the preview cookie the page is `private, no-store`, the tag header and
+  every CDN cache header (`CDN-Cache-Control`, `Cloudflare-CDN-Cache-Control`, `Vercel-CDN-Cache-Control`,
+  `Netlify-CDN-Cache-Control`, `Surrogate-Control`, `Edge-Control`, `X-Accel-Expires`) are removed, and `Vary: Cookie`
+  is added (`makePrivate` of the client).
+- The preview token goes to the API as a GraphQL variable, and only a well-formed token is used.
+- Keep the client in server code (`routeLoader$`, `server$`, route handlers): an API key never belongs in a
+  component that runs in the browser. The visitor's cookies are never sent to the API.
+- The webhook body is read raw with a size limit, and the signature is checked before anything is purged.
+- Tags are never cut: too many for one header give `no-store` (opt in to a short public max-age with
+  `overflowCacheControl`).
+- `RichText` builds Qwik elements (every text escaped, no HTML string; unsafe link addresses become text,
+  `rel="noopener noreferrer"` on `_blank`); `ExpImage` refuses `javascript:` and `data:` addresses. More:
+  [docs/security.md](docs/security.md).
+
+## Related packages
+
+- [@exponentialcms/client](https://github.com/se7enxweb/exponentialcms-client): the GraphQL client, cache tags, webhooks, previews.
+- [@exponentialcms/richtext](https://github.com/se7enxweb/exponentialcms-richtext): the rich text parser.
+- [@exponentialcms/react](https://github.com/se7enxweb/exponentialcms-react): the same components for React.
+- [@exponentialcms/web-components](https://github.com/se7enxweb/exponentialcms-web-components): custom elements for pages without a framework.
 
 ## Documentation
 
@@ -122,7 +204,12 @@ maintainers): [getting started](docs/getting-started.md), [installation](docs/in
 [Exponential background](docs/exponential-background.md), the [one-page guide](docs/guide.md), and
 [8 runnable examples](examples/README.md).
 
-## Development
+Exponential itself: [doc.exponential.earth](https://doc.exponential.earth/) and
+[github.com/se7enxweb/exponential](https://github.com/se7enxweb/exponential).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). The checks CI runs:
 
 ```bash
 npm ci
