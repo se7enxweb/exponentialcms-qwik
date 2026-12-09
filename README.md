@@ -13,9 +13,6 @@ TypeScript, ESM and CommonJS. The request event types are structural (a `Request
 npm i @exponentialcms/qwik @exponentialcms/client @exponentialcms/richtext @builder.io/qwik
 ```
 
-> Not on npm yet: until the first release, install from GitHub instead:
-> `npm i github:se7enxweb/exponentialcms-qwik github:se7enxweb/exponentialcms-client github:se7enxweb/exponentialcms-richtext`.
-
 Peer dependencies: `@exponentialcms/client` ^1.0.0, `@exponentialcms/richtext` ^1.0.0 and `@builder.io/qwik` ^1.0.0
 (for the components; CI tests 1.20). Qwik City 1.x for the routes. Exponential 6.0 or later with the GraphQL API
 switched on. More: [docs/installation.md](docs/installation.md).
