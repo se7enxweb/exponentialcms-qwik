@@ -128,7 +128,7 @@ test('onPostWebhook: signature, method, limit', async () => {
   const ok = await post(body, 's');
   await onPost(ok.ev);
   assert.equal(ok.sent[0]?.status, 204);
-  assert.deepEqual(dropped, ['c3']);
+  assert.deepEqual(dropped, ['c3', 'dq'], 'a publish also purges search answers (dq)');
   const forged = await post(body, 'x');
   await onPost(forged.ev);
   assert.equal(forged.sent[0]?.status, 401);
