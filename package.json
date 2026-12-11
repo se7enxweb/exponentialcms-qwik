@@ -1,6 +1,6 @@
 {
   "name": "@exponentialcms/qwik",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Qwik City integration for the Exponential CMS: queries in routeLoader$ with the purge tags of the page, the webhook end point as onPost and the draft preview routes as onGet, and the rich text and image components.",
   "keywords": [
     "exponential",
