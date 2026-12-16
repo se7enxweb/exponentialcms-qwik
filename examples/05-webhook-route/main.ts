@@ -23,7 +23,7 @@ const first = await delivery('d1');
 await onPost(first);
 show(first.sent[0]?.status, purged[0]);
 assert.equal(first.sent[0]?.status, 204);
-assert.deepEqual(purged[0], ['blog-c312', 'blog-l868', 'blog-pl556', 'blog-l556']);
+assert.deepEqual(purged[0], ['blog-c312', 'blog-l868', 'blog-pl556', 'blog-l556', 'blog-p556', 'blog-dq']);
 
 const again = await delivery('d1');
 await onPost(again);

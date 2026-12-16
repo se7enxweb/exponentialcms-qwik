@@ -1,7 +1,7 @@
 {
   "name": "@exponentialcms/qwik",
-  "version": "1.0.0",
-  "description": "Qwik City integration for the Exponential CMS: queries in routeLoader$ with the purge tags of the page, the webhook end point as onPost and the draft preview routes as onGet.",
+  "version": "1.0.3",
+  "description": "Qwik City integration for the Exponential CMS: queries in routeLoader$ with the purge tags of the page, the webhook end point as onPost and the draft preview routes as onGet, and the rich text and image components.",
   "keywords": [
     "exponential",
     "exponential-cms",
@@ -62,15 +62,19 @@
     "examples": "node scripts/clean.mjs build-examples && tsc -p tsconfig.examples.json && node scripts/run-examples.mjs"
   },
   "peerDependencies": {
-    "@exponentialcms/client": "^1.0.0"
+    "@builder.io/qwik": "^1.0.0",
+    "@exponentialcms/client": "^1.0.2",
+    "@exponentialcms/richtext": "^1.0.2"
   },
   "publishConfig": {
     "access": "public",
     "provenance": true
   },
   "devDependencies": {
+    "@builder.io/qwik": "1.20.5",
     "@eslint/js": "10.0.1",
-    "@exponentialcms/client": "github:se7enxweb/exponentialcms-client#378605dfd8cb63299cffa4bc430923178e505ab4",
+    "@exponentialcms/client": "^1.0.2",
+    "@exponentialcms/richtext": "^1.0.2",
     "@types/node": "20.19.43",
     "eslint": "10.16.0",
     "typescript": "5.9.3",

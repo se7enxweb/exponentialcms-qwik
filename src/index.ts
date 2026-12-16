@@ -1,7 +1,7 @@
 /**
  * @exponentialcms/qwik: the Exponential CMS in Qwik City. Queries in routeLoader$ that tag the page for the CDN (and
- * keep drafts private), the webhook end point as onPost, and the draft preview routes as onGet. The types are
- * structural: nothing of Qwik is imported.
+ * keep drafts private), the webhook end point as onPost, the draft preview routes as onGet, and the components
+ * RichText and ExpImage. The request event types are structural; only the components import @builder.io/qwik.
  *
  *   // src/routes/[...path]/index.tsx
  *   export const usePage = routeLoader$((ev) => exponentialQuery(ev, client, PAGE, { alias: ev.params.path }, { cdn: 'cloudflare' }));
@@ -9,6 +9,9 @@
  *   // src/routes/api/revalidate/index.ts
  *   export const onPost = onPostWebhook({ secret: process.env.EXPONENTIAL_WEBHOOK_SECRET!, invalidate: (tags) => cdn.purgeTags(tags) });
  */
+
+export { ExpImage, RichText } from './components.js';
+export type { ExpImageProps, RichTextComponents, RichTextProps } from './components.js';
 
 import {
   PREVIEW_COOKIE,

@@ -40,8 +40,10 @@ The first command prints the signing secret **once**: put it in your hosting pla
 | `invalidate(tags, event)`, then `onEvent` | an error there: Qwik answers 500 and Exponential retries |
 | done | 204 |
 
-The tags of an event: `c<object>`, `l<node>`, `pl<parent>` and `l<parent>` (old and new parent of a move); a `clear`
-purges `ez-all`; an event that names nothing purges `ez-all`.
+The tags of an event (the client's `tagsForEvent()`): the server's own `purgeTags` when the event carries them, and from
+the ids `c<object>`, `l<node>`, `pl<parent>`, `l<parent>` and `p<parent>` (old and new parent of a move), `p<node>` for
+every node of its paths, and `dq` (search answers) for every kind that changes content; a `clear` purges `ez-all`, a
+`ping` nothing; an event that names nothing purges `ez-all`.
 
 ## Purging a CDN
 

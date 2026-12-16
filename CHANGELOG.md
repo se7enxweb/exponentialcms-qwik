@@ -1,10 +1,22 @@
 # Changelog
 
-## Unreleased
+## 1.0.3 (2026-12-10)
+
+- Updated: Published from GitHub Actions with npm provenance: the package page on npmjs.com links the commit
+  and the workflow run that built this version. The code is the same as in 1.0.2.
+
+## 1.0.2 (2026-12-09)
 
 The first release on npm. The GitHub tag v1.0.0 marks an earlier state of this work and was never published
 to npm; everything since the start of the package is listed here.
 
+- Added: the inline components `RichText` (rich text as Qwik elements, no HTML string; your link, embed and
+  custom-tag functions) and `ExpImage` (an image alias with width, height, srcset, sizes, lazy loading).
+  `@builder.io/qwik` and `@exponentialcms/richtext` are peers now.
+- Updated: The webhook route purges what `@exponentialcms/client` 1.0.2 purges for an event: `p<parent>`, `p<node>`
+  of its paths, the server's `purgeTags` and `dq` (search answers) for every content event. Docs and tests follow.
+- Updated: README follows the package standard (install, quick start, API reference, configuration, errors,
+  runtime compatibility with what CI really tests, security, related packages, documentation, contributing).
 - Updated: The license expression is `MIT OR LGPL-2.1-or-later OR GPL-2.0-or-later`, in that order everywhere.
   LICENSING.md explains the choice, the texts are in the root (LICENSE-*) and in LICENSES/ with REUSE.toml, so
   GitHub and npm both detect the licenses.

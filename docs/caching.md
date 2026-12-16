@@ -65,7 +65,8 @@ answers); for uncached pages, consider the client's `persisted()` in a loader an
 ## Pages that a tag cannot reach
 
 A page that shows search results (`dq`) or content chosen by something an event does not name (a random teaser) is not
-purged precisely. Give such pages a short `sMaxAge`, or purge `dq` on every event in `invalidate`.
+purged precisely. Search answers are covered by `dq`, which every content event purges; for the rest give such pages a
+short `sMaxAge`.
 
 ## Always a fallback lifetime
 
